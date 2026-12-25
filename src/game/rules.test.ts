@@ -10,8 +10,9 @@ import {
   scoreAnswerAccuracy,
   validateNickname,
 } from './rules';
-import type { Player, Question } from '../types/game';
+import type { Player, Question, RoomState } from '../types/game';
 import { DEFAULT_QUIZZES } from '../data/defaultQuizzes';
+import { normalizeRoomState } from '../services/roomService';
 
 test('default built-in quizzes have 3 packs with 8 valid mixed questions each', () => {
   assert.equal(DEFAULT_QUIZZES.length, 3);
@@ -180,4 +181,52 @@ test('parseAndValidateQuizJson rejects invalid JSON and malformed questions', ()
     ).ok,
     false
   );
+});
+
+test('normalizeRoomState restores empty arrays stripped by Firebase RTDB after wrong answers', () => {
+  // Simuluje objekt z Firebase RTDB, kde prázdná pole shots/fastestShooters zmizí (undefined)
+  // a answers s numerickým klíčem "0" se vrátí jako JS pole
+  const rawFromFirebase = {
+    roomCode: '4821',
+    createdAt: Date.now(),
+    phase: 'review',
+    bossId: 'malware-drak',
+    bossMaxHp: 650,
+    bossHp: 650,
+    shieldMax: 200,
+    shieldHp: 166,
+    roundDurationSec: 20,
+    currentQuestionIndex: 0,
+    questionStartedAt: Date.now(),
+    quiz: DEFAULT_QUIZZES[0],
+    demoBots: false,
+    players: {},
+    answers: [
+      {
+        stu1: { playerId: 'stu1', questionIndex: 0, value: 2, submittedAt: 100, elapsedMs: 500 },
+      },
+    ],
+    lastEvaluation: {
+      questionIndex: 0,
+      totalPlayers: 1,
+      answeredCount: 1,
+      correctCount: 0,
+      successRate: 0,
+      isSuperAttack: false,
+      totalBossDamage: 0,
+      shieldDamage: 34,
+      wrongCount: 1,
+      // shots a fastestShooters byly Firebase odstraněny, protože byly []
+      correctAnswerText: 'A: Procesor (CPU)',
+      explanation: 'CPU je mozek počítače.',
+    },
+    outcome: null,
+  } as unknown as RoomState;
+
+  const normalized = normalizeRoomState(rawFromFirebase);
+  assert.ok(Array.isArray(normalized.lastEvaluation?.shots));
+  assert.equal(normalized.lastEvaluation?.shots.length, 0);
+  assert.ok(Array.isArray(normalized.lastEvaluation?.fastestShooters));
+  assert.ok(Array.isArray(normalized.lastEvaluation?.distribution));
+  assert.equal(normalized.answers['0']?.stu1?.value, 2);
 });

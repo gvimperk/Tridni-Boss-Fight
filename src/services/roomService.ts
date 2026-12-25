@@ -237,6 +237,67 @@ export const deleteRoom = async (roomCode: string, useCloud: boolean): Promise<v
   }
 };
 
+/** Bezpečně převede pole nebo objekt z Firebase RTDB (kde prázdná pole mizí) zpět na pole. */
+const toArray = <T,>(val: T[] | Record<string, T> | undefined | null): T[] => {
+  if (!val) return [];
+  if (Array.isArray(val)) return val.filter((item): item is T => item !== undefined && item !== null);
+  if (typeof val === 'object') return Object.values(val);
+  return [];
+};
+
+/**
+ * Normalizuje stav místnosti načtený z Firebase Realtime Database.
+ * Firebase RTDB automaticky maže prázdná pole ([]) a prázdné objekty ({}),
+ * takže např. po kole se samými špatnými odpověďmi přijde lastEvaluation.shots jako undefined.
+ */
+export const normalizeRoomState = (raw: RoomState): RoomState => {
+  // Firebase může numerické klíče answers ("0", "1") vrátit jako pole — převedeme zpět na mapu
+  const rawAnswers = raw.answers as unknown;
+  const normalizedAnswers: Record<string, Record<string, PlayerAnswer>> = {};
+  if (Array.isArray(rawAnswers)) {
+    rawAnswers.forEach((entry, idx) => {
+      if (entry && typeof entry === 'object') {
+        normalizedAnswers[String(idx)] = entry as Record<string, PlayerAnswer>;
+      }
+    });
+  } else if (rawAnswers && typeof rawAnswers === 'object') {
+    Object.entries(rawAnswers as Record<string, Record<string, PlayerAnswer>>).forEach(
+      ([k, v]) => {
+        if (v && typeof v === 'object') {
+          normalizedAnswers[k] = v;
+        }
+      }
+    );
+  }
+
+  const normalizedEval = raw.lastEvaluation
+    ? {
+        ...raw.lastEvaluation,
+        shots: toArray(raw.lastEvaluation.shots),
+        fastestShooters: toArray(raw.lastEvaluation.fastestShooters),
+        distribution: toArray(raw.lastEvaluation.distribution),
+      }
+    : null;
+
+  const normalizedQuestions = toArray(raw.quiz?.questions).map((q) =>
+    q.type === 'mcq' && q.options
+      ? { ...q, options: toArray(q.options) as [string, string, string, string] }
+      : q
+  );
+
+  return {
+    ...raw,
+    quiz: {
+      ...raw.quiz,
+      questions: normalizedQuestions,
+    },
+    players: raw.players && typeof raw.players === 'object' ? raw.players : {},
+    answers: normalizedAnswers,
+    lastEvaluation: normalizedEval,
+    outcome: raw.outcome ?? null,
+  };
+};
+
 /** Přihlásí odběr živých změn místnosti (Firebase RTDB nebo localStorage storage události). */
 export const subscribeToRoom = (
   roomCode: string,
@@ -255,17 +316,11 @@ export const subscribeToRoom = (
           onRoomChange(null);
           return;
         }
-        const val = snap.val() as RoomState;
-        onRoomChange({
-          ...val,
-          players: val.players ?? {},
-          answers: val.answers ?? {},
-          lastEvaluation: val.lastEvaluation ?? null,
-          outcome: val.outcome ?? null,
-        });
+        onRoomChange(normalizeRoomState(snap.val() as RoomState));
       },
       () => {
-        onRoomChange(loadLocalRoom(code));
+        const local = loadLocalRoom(code);
+        onRoomChange(local ? normalizeRoomState(local) : null);
       }
     );
     return () => unsub();
@@ -274,7 +329,8 @@ export const subscribeToRoom = (
   // Lokální synchronizace přes localStorage (pro multi-tab testování i offline Demo)
   const handleStorage = (ev: StorageEvent) => {
     if (ev.key === `${LOCAL_ROOM_PREFIX}${code}`) {
-      onRoomChange(loadLocalRoom(code));
+      const local = loadLocalRoom(code);
+      onRoomChange(local ? normalizeRoomState(local) : null);
     }
   };
   window.addEventListener('storage', handleStorage);
@@ -319,15 +375,14 @@ export const joinRoomAsStudent = async (params: {
       const roomRef = ref(db, `${ROOMS_ROOT}/${code}`);
       const snap = await get(roomRef);
       if (snap.exists()) {
-        const room = snap.val() as RoomState;
+        const room = normalizeRoomState(snap.val() as RoomState);
         await set(ref(db, `${ROOMS_ROOT}/${code}/players/${playerId}`), player);
         return {
           ok: true,
           player,
           room: {
             ...room,
-            players: { ...(room.players ?? {}), [playerId]: player },
-            answers: room.answers ?? {},
+            players: { ...room.players, [playerId]: player },
           },
           isCloud: true,
         };

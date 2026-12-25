@@ -1075,10 +1075,10 @@ export function TeacherScreen({
                     {room.lastEvaluation.explanation}
                   </p>
 
-                  {room.lastEvaluation.fastestShooters.length > 0 && (
+                  {(room.lastEvaluation.fastestShooters ?? []).length > 0 && (
                     <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-bold text-cyan-300">Nejrychlejší střelci:</span>
-                      {room.lastEvaluation.fastestShooters.map((s) => (
+                      {(room.lastEvaluation.fastestShooters ?? []).map((s) => (
                         <span
                           key={s.playerId}
                           className="rounded-lg border-2 border-[#0b0e17] px-2.5 py-0.5 font-bold text-white"
@@ -1094,7 +1094,7 @@ export function TeacherScreen({
                 {/* Pravá část: Rozložení odpovědí třídy + tlačítko Další */}
                 <div className="flex flex-col justify-between gap-3">
                   <div className="space-y-1.5">
-                    {room.lastEvaluation.distribution.map((bar, i) => {
+                    {(room.lastEvaluation.distribution ?? []).map((bar, i) => {
                       const pct =
                         room.lastEvaluation!.totalPlayers > 0
                           ? Math.round((bar.count / room.lastEvaluation!.totalPlayers) * 100)

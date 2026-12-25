@@ -93,6 +93,9 @@ export function StudentScreen({
         return;
       }
       setRoom(updated);
+      if (updated.phase === 'lobby') {
+        setSubmittedByQuestion({});
+      }
       if (player && updated.players[player.id]) {
         setPlayer(updated.players[player.id]);
       }
@@ -300,7 +303,8 @@ export function StudentScreen({
 
   const myShotThisRound = useMemo(() => {
     if (!room?.lastEvaluation || !player) return null;
-    return room.lastEvaluation.shots.find((s) => s.playerId === player.id) ?? null;
+    const shots = Array.isArray(room.lastEvaluation.shots) ? room.lastEvaluation.shots : [];
+    return shots.find((s) => s.playerId === player.id) ?? null;
   }, [room?.lastEvaluation, player]);
 
   // ======================== 1. PŘIHLÁŠENÍ ŽÁKA ========================
